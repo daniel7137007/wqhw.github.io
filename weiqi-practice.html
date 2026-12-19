@@ -108,6 +108,7 @@ body.inbattle .list,body.inbattle .filters{pointer-events:none;opacity:.45}
 .mfs{position:absolute;pointer-events:none}
 .mfanim .mfl{transition:background-position .6s linear}.mfanim .mfprop{transition:left .6s linear}
 header .hs{font-weight:700;color:#ffd166}
+.hwpick{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}.bcount{font-size:13px;color:var(--muted);margin-top:8px}.bcount.low{color:var(--bad);font-weight:600}
 .mfdog{transition:transform .15s}.mfplane{transition:left 2.2s linear}.mfchute{transition:top 1.1s ease-in}.mffloat{transition:top 1s ease-out,opacity 1s ease-in}.mfpop{animation:mfpop .5s ease-out}
 @keyframes mfpop{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}.mfhit{animation:mfshake .35s}
 @keyframes mfshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px) rotate(-4deg)}75%{transform:translateX(5px) rotate(4deg)}}
@@ -641,7 +642,7 @@ $('bakeBtn').onclick=()=>{
 };
 
 /* ---------------- cannon battle (2 devices, room code) ---------------- */
-const BATTLE_N=5, APP_VERSION='19 Dec v12';
+const BATTLE_N=5, APP_VERSION='19 Dec v13';
 const FIREBASE_URL='https://weiqi-battle-default-rtdb.asia-southeast1.firebasedatabase.app'; // optional: built-in Firebase Realtime Database URL
 function alertBox(m){const el=bEl('battleBody');const p=document.createElement('p');p.style.color='var(--bad)';p.textContent=m;el.appendChild(p)}
 let battle=null; // {role,conn,peer,mine:[ids],i,myHP,oppHP,myBalls,oppBalls,oppDone,myDone,over,busyAdvance}
@@ -722,18 +723,35 @@ function joinTransport(code,onOpen,onErr){
 let lobbyHost=null;
 function openBattle(mode){ if((battle&&!battle.over)||minesActive())return; bEl('battleTitle').textContent=mode==='solo'?'🏰 Solo battle':mode==='mines'?'💣 Minefield':'⚔ 2-player battle'; lobbyView(mode==='solo'?'solo':mode==='mines'?'mines':'menu');showModal('battleModal')}
 const KIND_SEL=`<label>Type</label><select id="bKind"><option value="all">Any type</option><option value="死活">死活 Life &amp; death</option><option value="手筋">手筋 Tesuji</option><option value="官子">官子 Endgame</option></select>
-    <label>Level</label><select id="bGrade"><option value="all">Any level</option><option value="段位">段位</option><option value="級位">級位</option></select>`;
+    <label>Level</label><select id="bGrade"><option value="all">Any level</option><option value="段位">段位</option><option value="級位">級位</option></select>
+    <label>Homework sets</label><div class="hwpick" id="bHw"></div><div id="bCount" class="bcount"></div>`;
+const GSEL='weiqi-game-filter';
+function hwList(){const s=new Set(BASE.filter(p=>p.tree).map(p=>p.hw||'Other'));return [...s].sort((a,c)=>hwNum(a)-hwNum(c)||a.localeCompare(c))}
+function selOpts(){const hw=[...document.querySelectorAll('#bHw .chip.on[data-hw]')].map(e=>e.dataset.hw);
+  return {kind:bEl('bKind').value,grade:bEl('bGrade').value,hw}}
+function bindSel(need){
+  if(!bEl('bHw'))return;let saved={};try{saved=JSON.parse(localStorage.getItem(GSEL)||'{}')}catch(e){}
+  if(saved.kind)bEl('bKind').value=saved.kind;if(saved.grade)bEl('bGrade').value=saved.grade;
+  const on=new Set(saved.hw||[]);const box=bEl('bHw');
+  box.innerHTML=`<button type="button" class="chip" data-all="1">All</button>`+hwList().map(h=>`<button type="button" class="chip" data-hw="${esc(h)}">${esc(h)}</button>`).join('');
+  const sync=()=>{const any=box.querySelector('.chip.on[data-hw]');box.querySelector('[data-all]').classList.toggle('on',!any);
+    const o=selOpts();try{localStorage.setItem(GSEL,JSON.stringify(o))}catch(e){}
+    const n=battlePool(o.kind,o.grade,o.hw).length;const c=bEl('bCount');c.textContent=`${n} auto-graded question${n===1?'':'s'} match.`+(n<need?` Need at least ${need}.`:'');c.classList.toggle('low',n<need)};
+  box.querySelectorAll('[data-hw]').forEach(e=>{if(on.has(e.dataset.hw))e.classList.add('on');e.onclick=()=>{e.classList.toggle('on');sync()}});
+  box.querySelector('[data-all]').onclick=()=>{box.querySelectorAll('.chip.on[data-hw]').forEach(e=>e.classList.remove('on'));sync()};
+  bEl('bKind').onchange=sync;bEl('bGrade').onchange=sync;sync();
+}
 function lobbyView(v,extra){
   const el=bEl('battleBody');
   if(v==='mines'){
-    el.innerHTML=mfLobby();
-    bEl('mfStart').onclick=()=>startMines({kind:bEl('bKind').value,grade:bEl('bGrade').value,dog:(document.querySelector('input[name=mfDog]:checked')||{}).value||'white'});
+    el.innerHTML=mfLobby();bindSel(1);
+    bEl('mfStart').onclick=()=>startMines({...selOpts(),dog:(document.querySelector('input[name=mfDog]:checked')||{}).value||'white'});
   }else if(v==='solo'){
     el.innerHTML=`<p>You and your puppy get ${BATTLE_N} problems and up to ${BATTLE_N} cannonballs for each one. The right answer hits the castle for 1/${BATTLE_N} damage; a wrong one misses and you try again. Knock the castle down with as few balls as you can.</p>
     ${KIND_SEL}
     <div class="row"><button class="btn good" id="bSolo">🏰 Start</button></div>
     <p><small>Only auto-graded questions are used. Works offline.</small></p>`;
-    bEl('bSolo').onclick=()=>startSolo({kind:bEl('bKind').value,grade:bEl('bGrade').value});
+    bEl('bSolo').onclick=()=>startSolo(selOpts());bindSel(BATTLE_N);
   }else if(v==='menu'){
     el.innerHTML=`<p>Play against someone on another device. You each get ${BATTLE_N} problems and up to ${BATTLE_N} cannonballs for each one. The right answer hits the other castle for 1/${BATTLE_N} damage; a wrong one misses. First to land ${BATTLE_N} hits wins.</p>
     <label>Problems</label>
@@ -753,7 +771,7 @@ function lobbyView(v,extra){
     <p><small>Both devices need internet; they can be on different networks. Only game moves are sent, nothing personal. Only auto-graded questions are used.</small></p>`;
     bEl('bFbSave').onclick=()=>{const v=bEl('bFb').value.trim();if(v&&!/^https:\/\/[^\s/]+\.(firebaseio\.com|firebasedatabase\.app)\/?$/.test(v)){alertBox('That does not look like a Firebase Realtime Database URL. It should look like https://your-project-default-rtdb.firebaseio.com');return}
       try{localStorage.setItem('weiqi-firebase-url',v)}catch(e){}lobbyView('menu')};
-    bEl('bHost').onclick=startHosting;bEl('bJoin').onclick=startJoin;
+    bEl('bHost').onclick=startHosting;bEl('bJoin').onclick=startJoin;bindSel(BATTLE_N);
     bEl('bCode').onkeydown=e=>{if(e.key==='Enter')startJoin()};
   }else if(v==='wait'){
     el.innerHTML=`<p>Your game code</p><div style="font-size:44px;font-weight:700;letter-spacing:10px;text-align:center;margin:8px 0">${esc(extra)}</div><p style="text-align:center">Waiting for the other player to join…</p><div class="row"><button class="btn" id="bCancel">Cancel</button></div>`;
@@ -762,11 +780,11 @@ function lobbyView(v,extra){
     el.innerHTML=`<p>${extra}</p><div class="row"><button class="btn" id="bBack">Back</button></div>`;bEl('bBack').onclick=()=>lobbyView('menu');
   }
 }
-function battlePool(kind,grade){return BASE.filter(p=>p.tree&&(kind==='all'||p.kind===kind)&&(grade==='all'||p.grade===grade))}
+function battlePool(kind,grade,hw){return BASE.filter(p=>p.tree&&(kind==='all'||p.kind===kind)&&(grade==='all'||p.grade===grade)&&(!hw||!hw.length||hw.includes(p.hw||'Other')))}
 function startHosting(){
-  const same=document.querySelector('input[name=bsame]:checked').value==='same',kind=bEl('bKind').value,grade=bEl('bGrade').value;
-  const pool=battlePool(kind,grade);
-  if(pool.length<(same?BATTLE_N:BATTLE_N*2)){lobbyView('msg','Not enough auto-graded questions match those settings. Pick a wider type or level.');return}
+  const same=document.querySelector('input[name=bsame]:checked').value==='same',{kind,grade,hw}=selOpts();
+  const pool=battlePool(kind,grade,hw);
+  if(pool.length<(same?BATTLE_N:BATTLE_N*2)){lobbyView('msg','Not enough auto-graded questions match those settings. Pick a wider type, level or more homework sets.');return}
   const code=genCode();lobbyView('msg','Connecting…');
   lobbyHost=hostTransport(code,t=>{
     const s=shuffle(pool);const hostList=s.slice(0,BATTLE_N),guestList=same?hostList:s.slice(BATTLE_N,BATTLE_N*2);
@@ -798,8 +816,8 @@ function beginBattle(t,role,ids,settings){
   const bb=battle;countdown(3,()=>{if(battle===bb)openBattleProblem()});
 }
 function startSolo(settings){
-  const pool=battlePool(settings.kind,settings.grade);
-  if(pool.length<BATTLE_N){lobbyView('msg','Not enough auto-graded questions match those settings. Pick a wider type or level.');return}
+  const pool=battlePool(settings.kind,settings.grade,settings.hw);
+  if(pool.length<BATTLE_N){lobbyView('msg','Not enough auto-graded questions match those settings. Pick a wider type, level or more homework sets.');return}
   beginBattle(null,'solo',shuffle(pool).slice(0,BATTLE_N).map(p=>p.id),settings);
 }
 function countdown(n,cb){arenaStatus(n?`Get ready… ${n}`:'Go!');if(!n){setTimeout(cb,300);return}setTimeout(()=>countdown(n-1,cb),700)}
@@ -1000,8 +1018,8 @@ function mfLobby(){
   <p><small>High score: <b>${best}</b> step${best===1?'':'s'}. Only auto-graded questions are used. Works offline. Doesn't change your practice stats.</small></p>`;
 }
 function startMines(settings){
-  const pool=battlePool(settings.kind,settings.grade);
-  if(pool.length<1){lobbyView('msg','No auto-graded questions match those settings. Pick a wider type or level.');return}
+  const pool=battlePool(settings.kind,settings.grade,settings.hw);
+  if(pool.length<1){lobbyView('msg','No auto-graded questions match those settings. Pick a wider type, level or more homework sets.');return}
   bEl('battleModal').classList.remove('show');
   if(battle)leaveBattle();
   mines={settings,dog:settings.dog||'white',pool:pool.map(p=>p.id),queue:[],steps:0,dmg:0,solved:0,offset:0,over:false,busy:false,timers:[],craters:[],mines:[],best:mfBest(),probSteps:0};
