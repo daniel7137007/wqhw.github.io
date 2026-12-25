@@ -103,6 +103,12 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .dytimer.mine b{color:#7a1f12}.dytimer.hot b{color:#d62828;animation:dypulse .5s infinite alternate}.dytimer.hot s{background:#d62828}
 @keyframes dypulse{to{transform:scale(1.18)}}
 .dybig{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:clamp(28px,9vw,58px);font-weight:900;color:#fff;-webkit-text-stroke:2px #1d3557;text-shadow:0 3px 0 #1d3557;pointer-events:none;animation:dypop .35s ease-out}
+.dybig.colb{color:#222;-webkit-text-stroke:2px #fff;text-shadow:0 3px 0 #fff8}.dybig.colw{color:#fff;-webkit-text-stroke:2px #222;text-shadow:0 3px 0 #222}
+.dyturn{display:none;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 8px;margin-top:6px;padding:10px 12px;border-radius:12px;font-size:clamp(17px,4.8vw,24px);line-height:1.25;text-align:center;border:3px solid transparent}
+.dyturn .stone-ico{width:1.05em;height:1.05em;border:2px solid #333;vertical-align:middle;flex:0 0 auto}
+.dyturn.mine{background:#ffdf6b;border-color:#d62828;color:#5a1300;animation:dyglow .8s infinite alternate}.dyturn.theirs{background:#dfe7f1;border-color:#9fb3c8;color:#33465c}
+.dyturn.call{background:#fff4c2;border-color:#e0a800;color:#4a3500}.dyturn.fly{background:#f1ede6;border-color:#d8cfc2;color:#555}
+@keyframes dyglow{to{box-shadow:0 0 0 4px #d6282855}}
 .dybig.bad{-webkit-text-stroke-color:#7a1f12;text-shadow:0 3px 0 #7a1f12;color:#ffd166}.dybig.ok{color:#c7f9cc}
 @keyframes dypop{from{transform:scale(.4);opacity:0}}
 .dyboom{animation:dypop .25s ease-out}
@@ -725,7 +731,7 @@ $('bakeBtn').onclick=()=>{
 };
 
 /* ---------------- cannon battle (2 devices, room code) ---------------- */
-const BATTLE_N=5, APP_VERSION='25 Dec v21';
+const BATTLE_N=5, APP_VERSION='25 Dec v22';
 const FIREBASE_URL='https://weiqi-battle-default-rtdb.asia-southeast1.firebasedatabase.app'; // optional: built-in Firebase Realtime Database URL
 function alertBox(m){const el=bEl('battleBody');const p=document.createElement('p');p.style.color='var(--bad)';p.textContent=m;el.appendChild(p)}
 let battle=null; // {role,conn,peer,mine:[ids],i,myHP,oppHP,myBalls,oppBalls,oppDone,myDone,over,busyAdvance}
@@ -1720,7 +1726,7 @@ function dyBuild(){
     <div class="mfhud dyhud"><span id="dyHpW"></span><span id="dyHpT"></span></div>
     <div id="dyTimer" class="dytimer"><b id="dyNum"></b><i><s id="dyBar"></s></i></div>
     <div id="dyBig" class="dybig"></div>
-  </div>`;
+  </div><div id="dyTurn" class="dyturn"></div>`;
   const set=(id,sp)=>{bEl(id).style.backgroundImage=`url(${sp.src})`};
   set('dySky',DY.sky);set('dyMid',DY.mid);set('dyGround',DY.ground);
   const pr=bEl('dyProps');const add=(sp,x,y,sc)=>{const i=mfImg();pr.appendChild(i);mfPlace(i,sp,x,y,sc);return i};
@@ -1776,19 +1782,31 @@ function dyResume(){const d=dyn;const gap=Date.now()-d.paused;d.paused=0;if(d.ti
 /* ---------- game flow ---------- */
 function dyStatus(){const d=dyn;if(!d||d.over)return;
   const col=toMove==='B'?'Black':'White';
-  arenaStatus(`Problem ${d.i+1} · ${d.holder===d.me?`🧨 Your move: play ${col}!`:`Opponent is holding the dynamite (${col} to play)`}`);
+  arenaStatus(`Problem ${d.i+1} · ${d.holder===d.me?`🧨 Your move: play ${col}!`:`Opponent is holding the dynamite (they play ${col})`}`);
 }
 function dyProblem(){
   const d=dyn;if(!d||d.over)return;
   if(d.i>=d.ids.length){dyEnd(d.hp[d.me]>d.hp[dyOther(d.me)]?'win':d.hp[d.me]<d.hp[dyOther(d.me)]?'lose':'draw');return}
   open(d.ids[d.i]);dySkipPasses();
   d.holder=d.i%2?'tan':'white';             // players take turns starting a problem
+  d.col={[d.holder]:toMove,[dyOther(d.holder)]:opp(toMove)};   // each player keeps one colour for the whole problem
   dyPose(dyOther(d.holder),'idle');dyPose(d.holder,'windup');
-  dyHold(d.st.first,true);
+  const mc=d.col[d.me];d.busy=true;dyTurn('callout');dyBig(`You are ${mc==='B'?'Black':'White'}`,mc==='B'?'colb':'colw');
+  dyT(()=>{dyBig('','');dyHold(d.st.first,true)},1500);
 }
 function dySkipPasses(){let acc=mfAccept();while(acc.length&&acc.every(k=>!k[0])){const k=acc[0];toMove=opp(toMove);node={c:k[2]};acc=mfAccept()}updateToPlay()}
+function dyStone(c){return `<span class="stone-ico" style="background:${c==='B'?'#111':'#fff'}"></span>`}
+function dyColName(c){return c==='B'?'Black':'White'}
+function dyTurn(state){ // the big banner under the scene: whose turn, and your colour
+  const d=dyn,e=bEl('dyTurn');if(!e||!d)return;const mc=d.col?d.col[d.me]:null;
+  if(!mc||state==='end'){e.style.display='none';return}e.style.display='flex';
+  const you=`<span style="white-space:nowrap">${dyStone(mc)} You are <b>${dyColName(mc)}</b></span>`;
+  const h={callout:['call',`New problem! ${you}`],mine:['mine',`🧨 <b>YOUR TURN</b> <span style="white-space:nowrap">· play ${dyStone(mc)} <b>${dyColName(mc)}</b></span>`],theirs:['theirs',`⏳ Opponent's turn · ${you}`],
+    fly:['fly',`🧨 Dynamite in the air… · ${you}`],boom:['fly',`💥 Boom! · ${you}`],clear:['fly',`🎉 Cleared! · ${you}`]}[state];
+  e.className='dyturn '+h[0];e.innerHTML=h[1];
+}
 function dyHold(sec,fresh){
-  const d=dyn;d.busy=false;dyPose(d.holder,'windup');dyStartTimer(sec);dyStatus();
+  const d=dyn;d.busy=false;dyPose(d.holder,'windup');dyStartTimer(sec);dyStatus();dyTurn(d.holder===d.me?'mine':'theirs');
   const col=toMove==='B'?'Black':'White';
   if(d.holder===d.me)setMsg(`${fresh?`Problem ${d.i+1}: `:'Caught it! '}🧨 <b>Your move:</b> play the right <b>${col}</b> move before it blows!`,'');
   else setMsg(`${fresh?`Problem ${d.i+1}: `:''}The opponent has the dynamite. Watch the board…`,'');
@@ -1821,22 +1839,26 @@ function dyDrain(){
 }
 function dyGood(kid,pt){
   const d=dyn,from=d.holder,to=dyOther(from);d.n++;d.busy=true;dyStopTimer();
-  sfx('stone');toMove=opp(toMove);node={c:kid[2]};marks=[{pt,t:'ok'}];draw();
-  dySkipPasses();const cleared=!node.c.length||!mfAccept().length;
+  sfx('stone');toMove=opp(toMove);node={c:kid[2]};marks=[{pt,t:'ok'}];draw();dyTurn('fly');
+  let passes=0;{let acc=mfAccept();while(acc.length&&acc.every(k=>!k[0])){const k=acc[0];toMove=opp(toMove);node={c:k[2]};acc=mfAccept();passes++}updateToPlay()}
+  const cleared=!node.c.length||!mfAccept().length;
   setMsg(from===d.me?'✓ Right! Throw!':'The opponent got it right. Incoming! 🧨',from===d.me?'ok':'');
   dyPose(from,'throw');
   dyT(()=>{dyPose(from,'idle');sfx('whoosh');
     dyFly(dyStick(from,false),dyStick(to,true),()=>{
       if(cleared){dyPose(to,'idle');const sp=mfImg('mfpop');bEl('dyFx').appendChild(sp);const s=dyStick(to,true);mfPlace(sp,DY.spark,s.x,s.y+26,1.1);
-        sfx('catch');sfx('cleared');dyBig('Cleared!','ok');setMsg('🎉 Problem cleared! Next one coming up…','ok');
+        sfx('catch');sfx('cleared');dyBig('Cleared!','ok');dyTurn('clear');setMsg('🎉 Problem cleared! Next one coming up…','ok');
         dyT(()=>{sp.remove();dyBig('','');marks=[];d.i++;dyProblem()},1300);return}
       dyPose(to,'catch');sfx('catch');d.holder=to;
+      if(passes%2){ // the answer has a pass here: it is the thrower's colour again, so the dynamite bounces straight back
+        dyBig('Pass!','');setMsg(`${to===d.me?'You pass':'The opponent passes'} (that's part of the answer). The dynamite comes back!`,'');
+        dyT(()=>{dyBig('','');dyPose(to,'throw');sfx('whoosh');dyT(()=>{dyPose(to,'idle');dyFly(dyStick(to,false),dyStick(from,true),()=>{dyPose(from,'catch');sfx('catch');d.holder=from;dyT(()=>dyHold(d.st.move,false),280)})},180)},700);return}
       dyT(()=>dyHold(d.st.move,false),280);
     })},180);
 }
 function dyBoom(pt,why){
   const d=dyn,w=d.holder;d.n++;d.busy=true;dyStopTimer();
-  if(pt)marks=[{pt,t:'bad'}];draw();sfx('boom');
+  if(pt)marks=[{pt,t:'bad'}];draw();sfx('boom');dyTurn('boom');
   const fx=bEl('dyFx'),s=dyStick(w,true),boom=mfImg('dyboom');fx.appendChild(boom);mfPlace(boom,DY.boom,s.x,s.y+50,1.5);
   const smoke=mfImg('dysmoke');fx.appendChild(smoke);mfPlace(smoke,DY.smoke,DPOS[w],DGY-60,1.6);
   d.hp[w]--;dyPose(w,'idle');dyDogEl(w).classList.add('mfhit');dyHud();
@@ -1853,7 +1875,7 @@ function dyBoom(pt,why){
   },1300);
 }
 function dyEnd(res){
-  const d=dyn;if(!d||d.over)return;d.over=true;d.busy=true;dyStopTimer();clearInterval(d.hb);clearInterval(d.tick);d.timers.forEach(clearTimeout);
+  const d=dyn;if(!d||d.over)return;d.over=true;d.busy=true;dyStopTimer();dyTurn('end');clearInterval(d.hb);clearInterval(d.tick);d.timers.forEach(clearTimeout);
   const opp=dyOther(d.me);
   dyPose(d.me,'idle');dyPose(opp,'idle');
   const ko=d.hp.white<=0||d.hp.tan<=0;
